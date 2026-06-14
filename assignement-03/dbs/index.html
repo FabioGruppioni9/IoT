@@ -1,0 +1,360 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Smart Tank Dashboard</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <style>
+        :root {
+            --page-bg: #eef3f1;
+            --panel-bg: #ffffff;
+            --ink: #17201f;
+            --muted: #64716f;
+            --line: #d9e3df;
+            --water: #1f87a6;
+            --manual: #d39a21;
+            --auto: #2d8a62;
+            --offline: #525b66;
+            --unavailable: #22272e;
+        }
+
+        body {
+            min-height: 100vh;
+            margin: 0;
+            background:
+                linear-gradient(180deg, rgba(31, 135, 166, 0.10), rgba(238, 243, 241, 0) 260px),
+                var(--page-bg);
+            color: var(--ink);
+            font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+        }
+
+        .dashboard-shell {
+            width: min(1120px, calc(100% - 32px));
+            margin: 0 auto;
+            padding: 28px 0;
+        }
+
+        .topbar {
+            display: flex;
+            align-items: end;
+            justify-content: space-between;
+            gap: 20px;
+            margin-bottom: 18px;
+        }
+
+        .topbar h1 {
+            margin: 0;
+            font-size: clamp(1.7rem, 3vw, 2.5rem);
+            font-weight: 750;
+        }
+
+        .topbar span {
+            color: var(--muted);
+            font-size: 0.95rem;
+        }
+
+        .status-badge {
+            min-width: 180px;
+            padding: 12px 18px;
+            border-radius: 999px;
+            color: white;
+            text-align: center;
+            font-weight: 800;
+            letter-spacing: 0.04em;
+            box-shadow: 0 10px 24px rgba(23, 32, 31, 0.12);
+        }
+
+        .bg-auto { background-color: var(--auto); }
+        .bg-manual { background-color: var(--manual); color: #1d1606; }
+        .bg-unconnected { background-color: var(--offline); }
+        .bg-not-avail { background-color: var(--unavailable); }
+
+        .dashboard-grid {
+            display: grid;
+            grid-template-columns: minmax(260px, 340px) 1fr;
+            gap: 18px;
+            align-items: stretch;
+        }
+
+        .panel {
+            background: var(--panel-bg);
+            border: 1px solid var(--line);
+            border-radius: 8px;
+            box-shadow: 0 14px 34px rgba(49, 65, 62, 0.10);
+        }
+
+        .panel-header {
+            border-bottom: 1px solid var(--line);
+            padding: 16px 18px;
+        }
+
+        .panel-header h2 {
+            margin: 0;
+            font-size: 1rem;
+            font-weight: 760;
+        }
+
+        .panel-body {
+            padding: 18px;
+        }
+
+        .metric-block {
+            border-bottom: 1px solid var(--line);
+            margin-bottom: 18px;
+            padding-bottom: 18px;
+        }
+
+        .metric-label {
+            color: var(--muted);
+            font-size: 0.78rem;
+            font-weight: 800;
+            letter-spacing: 0.08em;
+            text-transform: uppercase;
+        }
+
+        .valve-readout {
+            margin: 6px 0 10px;
+            color: var(--water);
+            font-size: clamp(2.4rem, 7vw, 4rem);
+            font-weight: 800;
+            line-height: 1;
+        }
+
+        .valve-readout small {
+            font-size: 1.4rem;
+            font-weight: 750;
+        }
+
+        .mode-button {
+            width: 100%;
+            border: 1px solid var(--water);
+            border-radius: 6px;
+            background: white;
+            color: var(--water);
+            font-weight: 760;
+            padding: 12px 14px;
+        }
+
+        .mode-button.manual {
+            border-color: var(--manual);
+            background: #fff7e7;
+            color: #6f4d08;
+        }
+
+        .form-range {
+            accent-color: var(--water);
+        }
+
+        .hint {
+            color: var(--muted);
+            font-size: 0.82rem;
+        }
+
+        .chart-frame {
+            min-height: 360px;
+            position: relative;
+        }
+
+        .chart-frame canvas {
+            min-height: 330px;
+        }
+
+        @media (max-width: 780px) {
+            .topbar {
+                align-items: stretch;
+                flex-direction: column;
+            }
+
+            .status-badge {
+                width: 100%;
+            }
+
+            .dashboard-grid {
+                grid-template-columns: 1fr;
+            }
+        }
+    </style>
+</head>
+<body>
+
+<main class="dashboard-shell">
+    <section class="topbar">
+        <div>
+            <span>Control Unit Dashboard</span>
+            <h1>Smart Tank Monitor</h1>
+        </div>
+        <div id="system-state-badge" class="status-badge bg-not-avail">
+            ATTESA DATI...
+        </div>
+    </section>
+
+    <section class="dashboard-grid">
+        <aside class="panel">
+            <div class="panel-header">
+                <h2>Controlli WCS</h2>
+            </div>
+            <div class="panel-body">
+                <div class="metric-block">
+                    <div class="metric-label">Apertura valvola</div>
+                    <div class="valve-readout"><span id="valve-value">0</span><small>%</small></div>
+                    <input type="range" class="form-range" id="valve-slider" min="0" max="100" disabled onchange="updateValve(this.value)">
+                    <div class="hint">Slider attivo solo in MANUAL</div>
+                </div>
+                <div>
+                    <div class="metric-label mb-2">Modalità</div>
+                    <button id="btn-switch-mode" class="mode-button" onclick="toggleMode()">
+                        Passa a MANUAL
+                    </button>
+                </div>
+            </div>
+        </aside>
+
+        <section class="panel">
+            <div class="panel-header">
+                <h2>Livello acqua TMS</h2>
+            </div>
+            <div class="panel-body">
+                <div class="chart-frame">
+                    <canvas id="levelChart"></canvas>
+                </div>
+            </div>
+        </section>
+    </section>
+</main>
+
+<script>
+    const ctx = document.getElementById('levelChart').getContext('2d');
+    const levelChart = new Chart(ctx, {
+        type: 'line',
+        data: {
+            labels: [], 
+            datasets: [{
+                label: 'Livello Acqua (cm)',
+                data: [],
+                borderColor: '#1f87a6',
+                backgroundColor: 'rgba(31, 135, 166, 0.16)',
+                borderWidth: 3,
+                fill: true,
+                tension: 0.25,
+                pointRadius: 2,
+                pointBackgroundColor: '#1f87a6'
+            }]
+        },
+        options: {
+            maintainAspectRatio: false,
+            scales: {
+                y: {
+                    beginAtZero: true,
+                    max: 100,
+                    grid: { color: '#edf2ef' }
+                },
+                x: {
+                    grid: { display: false }
+                }
+            },
+            animation: false,
+            plugins: {
+                legend: {
+                    labels: { boxWidth: 12, color: '#17201f' }
+                }
+            }
+        }
+    });
+
+    const MAX_DATA_POINTS = 20;
+    const DATA_ENDPOINT = '/api/data';
+    const MODE_ENDPOINT = '/api/mode';
+    const VALVE_ENDPOINT = '/api/valve';
+    
+    let isDragging = false;
+    const valveSlider = document.getElementById('valve-slider');
+    
+    valveSlider.addEventListener('mousedown', () => isDragging = true);
+    valveSlider.addEventListener('mouseup', () => isDragging = false);
+    valveSlider.addEventListener('touchstart', () => isDragging = true);
+    valveSlider.addEventListener('touchend', () => isDragging = false);
+
+    async function refreshDashboard() {
+        try {
+            const response = await fetch(DATA_ENDPOINT);
+            if (!response.ok) {
+                throw new Error("Server Error");   
+            }
+            
+            renderSystemSnapshot(await response.json());
+        } catch (error) {
+            console.error("Connection lost", error);
+            setSystemState("NOT AVAILABLE");
+        }
+    }
+
+    function renderSystemSnapshot(data) {
+        setSystemState(data.mode);
+        document.getElementById('valve-value').innerText = data.valveOpening;
+        if (!isDragging) {
+            valveSlider.value = data.valveOpening;
+        }
+
+        renderControlState(data.mode === 'MANUAL');
+
+        addDataToChart(new Date().toLocaleTimeString(), data.waterLevel);
+    }
+
+    function renderControlState(isManualMode) {
+        const btn = document.getElementById('btn-switch-mode');
+        valveSlider.disabled = !isManualMode;
+        btn.innerText = isManualMode ? "Passa a AUTOMATIC" : "Passa a MANUAL";
+        btn.className = isManualMode ? "mode-button manual" : "mode-button";
+    }
+
+    function setSystemState(mode) {
+        const badge = document.getElementById('system-state-badge');
+        if (!mode) {
+            mode = "NOT AVAILABLE";
+        }
+        badge.innerText = mode;
+        badge.className = "status-badge"; 
+
+        if (mode === 'AUTOMATIC') {
+            badge.classList.add('bg-auto');
+        } else if (mode === 'MANUAL') {
+            badge.classList.add('bg-manual');
+        } else if (mode === 'UNCONNECTED') {
+            badge.classList.add('bg-unconnected');
+        } else {
+            badge.classList.add('bg-not-avail');
+        }
+    }
+
+    function addDataToChart(label, val) {
+        levelChart.data.labels.push(label);
+        levelChart.data.datasets[0].data.push(val);
+        if (levelChart.data.labels.length > MAX_DATA_POINTS) {
+            levelChart.data.labels.shift();
+            levelChart.data.datasets[0].data.shift();
+        }
+        levelChart.update();
+    }
+
+    async function toggleMode() {
+        await fetch(MODE_ENDPOINT, {
+            method: 'POST' 
+        });
+    }
+
+    async function updateValve(val) {
+        await fetch(VALVE_ENDPOINT, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ valve: parseInt(val) })
+        });
+        document.getElementById('valve-value').innerText = val;
+    }
+
+    setInterval(refreshDashboard, 500);
+</script>
+
+</body>
+</html>
